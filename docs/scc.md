@@ -5,6 +5,14 @@ GitHub automation. It is a thin bash dispatcher over the repo's Makefile
 targets (the Makefile stays the single source of truth — CI, doctor and the
 skills keep using it) plus an **init wizard** that onboards a project.
 
+Two companion docs live beside this overview:
+
+- [docs/scc-reference.md](scc-reference.md) — every command, grouped as
+  `scc` groups them, with detailed explanations and the scc → make
+  plumbing map.
+- [docs/recipes.md](recipes.md) — "you are in situation X, the solution
+  is Y" for new users, ordered by journey.
+
 Discoverability (one command table in `scripts/scc.sh`, all views render
 from it):
 

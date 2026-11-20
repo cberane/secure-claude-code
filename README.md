@@ -49,7 +49,9 @@ scc claude                # start here; switch to scc yolo once it feels right
 From here on, everything runs through **`scc`** — the user-facing CLI:
 bare `scc` lists every command (bare `scc gh` shows just that group,
 `scc <anything> -h` never guesses). [docs/scc.md](docs/scc.md) is the
-full reference. Every `scc` command also exists as a `make` target —
+overview, [docs/scc-reference.md](docs/scc-reference.md) the full
+reference, and [docs/recipes.md](docs/recipes.md) the situation-first
+guide. Every `scc` command also exists as a `make` target —
 that layer is what CI and the repo's own skills use.
 
 The three ways into the sandbox — same container, same hardening, they
@@ -108,6 +110,8 @@ exact command. Run it, tell the agent to continue.
 | [docs/toolchains.md](docs/toolchains.md) | php/python/docker toolchains, dind, image-pull control, host ingress |
 | [docs/podman.md](docs/podman.md) | Rootless podman differences |
 | [docs/scc.md](docs/scc.md) | The scc CLI: one-command onboarding, grouped commands | — the daily entry point |
+| [docs/scc-reference.md](docs/scc-reference.md) | Every scc command explained, with the scc → make plumbing map | — the full reference |
+| [docs/recipes.md](docs/recipes.md) | "You are in situation X, the solution is Y" recipes for new users | — start here when stuck |
 | [docs/skills.md](docs/skills.md) | Skill-sets in the sandbox: remote sources, update flow, conflict policy |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Recovery, disk management, common first-run errors |
 | [DECISIONS.md](DECISIONS.md) | Why it is built this way (ADR-style rationale) |
