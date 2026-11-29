@@ -24,9 +24,13 @@ FROM ${NODE_IMAGE} AS builder
 # Version-pinned Claude Code. Bump deliberately; never use "latest".
 ARG CLAUDE_CODE_VERSION=2.1.224
 
+# Version-pinned OpenSpec CLI. Bump deliberately; never use "latest".
+ARG OPENSPEC_VERSION=2.2.0
+
 RUN mkdir -p /npm-global \
     && npm config set prefix /npm-global \
     && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+    && npm install -g "@fission-ai/openspec@${OPENSPEC_VERSION}" \
     && npm cache clean --force
 
 ########################################################################

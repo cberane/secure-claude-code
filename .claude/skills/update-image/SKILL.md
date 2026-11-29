@@ -16,6 +16,7 @@ sandbox.
 |---|---|---|
 | `node:24-trixie-slim@sha256:…` | `Dockerfile` | `ARG NODE_IMAGE=` |
 | `@anthropic-ai/claude-code` version | `Dockerfile` | `ARG CLAUDE_CODE_VERSION=` |
+| `@fission-ai/openspec` version | `Dockerfile` | `ARG OPENSPEC_VERSION=` |
 | gh CLI version + sha256 | `Dockerfile` | `ARG GH_CLI_VERSION=` / `ARG GH_CLI_SHA256=` — deb: `gh_<ver>_linux_amd64.deb` from `cli/cli` releases |
 | graphifyy (graphify CLI) version | `Dockerfile` | `ARG GRAPHIFY_VERSION=` — PyPI package, installed via Debian pipx |
 | Composer version + sha256 | `Dockerfile` | `ARG COMPOSER_VERSION=` / `ARG COMPOSER_SHA256=` |
@@ -41,6 +42,9 @@ docker buildx imagetools inspect debian:trixie-slim      | awk '/^Digest:/{print
 
 # Claude Code (npm dist-tag latest):
 npm view @anthropic-ai/claude-code version
+
+# OpenSpec CLI (npm dist-tag latest):
+npm view @fission-ai/openspec version
 
 # Composer: latest stable + official checksum:
 V=$(curl -fsS https://getcomposer.org/versions | jq -r '.stable[0].version')
