@@ -499,6 +499,14 @@ out="$(blocked-domains 2>&1)"
     && printf '%s' "$out" | grep -q 'HOST ACTION REQUIRED'; }
 report 19 $? "blocked-domains lists proxy-denied domains with host instructions"
 
+# --- 35: baked OpenSpec CLI runs (version-pinned at image build) -----------
+# Installed unconditionally in the builder stage next to Claude Code, so no
+# SANDBOX_TOOLCHAINS gating — presence is the bar, as for the other core checks.
+out="$(openspec --version 2>"$WORK/openspec.err")"
+report 35 $? "openspec CLI: runs (version-pinned at image build)" \
+    "$(printf '%s' "${out:-no output}" | head -1) $(head -1 "$WORK/openspec.err" 2>/dev/null)"
+
+
 # --- 20/21: toolchain function tests --------------------------------------
 # Keyed on SANDBOX_TOOLCHAINS (set by compose from TOOLCHAINS) — the same
 # variable that selected the image toolchains AND the proxy's allowlist
