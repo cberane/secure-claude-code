@@ -191,10 +191,12 @@ manifest="$(jq -cn \
       redirect_url: $redirect, public: false,
       # App = outer bound; the mint narrows every token (actions tokens
       # default to read, "actions:write" opts in). Requesting write here
-      # makes that opt-in work without a further permission change.
+      # makes that opt-in work without a further permission change;
+      # workflows is needed for edits to .github/workflows/*.yml (GitHub
+      # rejects pushes touching workflow files without it).
       default_permissions: {contents: "write", pull_requests: "write",
                             issues: "write", administration: "write",
-                            actions: "write"}}')"
+                            actions: "write", workflows: "write"}}')"
 printf '%s' "$manifest" | jq -e '.default_permissions.contents == "write"' >/dev/null \
     || die "manifest build failed"
 
@@ -258,7 +260,7 @@ cat >&2 <<EOF
 │
 │ It auto-submits the manifest (name: $app_name,
 │ permissions contents/pull_requests/issues/administration
-│ /actions = write, webhooks off) to GitHub's
+│ /actions/workflows = write, webhooks off) to GitHub's
 │ app-creation form.
 │
 │   1. click "Create GitHub App"

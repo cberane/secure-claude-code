@@ -34,11 +34,14 @@ per-project GitHub App ── mint ──> 1h installation token ──> secrets
 1. Create a GitHub **App** (user → Settings → Developer settings → GitHub
    Apps → New GitHub App), or reuse a per-project one:
    - Repository permissions: **Contents: R/W, Pull requests: R/W,
-     Issues: R/W, Administration: R/W, Actions: R/W** (merge needs
-     Administration). The app is the *outer* bound: it may hold Actions
-     write, but a token only carries Actions (read: list runs, download
-     logs to fix CI) when `GITHUB_PERMISSIONS` lists `actions` —
-     `actions:write` opts it into run cancel/re-run/dispatch.
+     Issues: R/W, Administration: R/W, Actions: R/W, Workflows: R/W**
+     (merge needs Administration). The app is the *outer* bound: it may
+     hold more than any token uses, but a token only carries what its
+     `GITHUB_PERMISSIONS` names — `actions` (read: list runs, download
+     logs to fix CI), `actions:write` (opts into run
+     cancel/re-run/dispatch), `workflows` (commit changes to
+     `.github/workflows/*.yml`; GitHub rejects such pushes from a token
+     without it, `contents` write alone is not enough).
    - Webhook: deactivate. Anywhere settings fine.
 2. Install it **on the project's repositories only**; note the
    installation ID (from the install URL or `GET /user/installations`).
@@ -70,6 +73,8 @@ per-project GitHub App ── mint ──> 1h installation token ──> secrets
    # …,actions:write     → additionally cancel / re-run / dispatch runs;
    #                       a token:level suffix always wins over the
    #                       token's default level (all others: write)
+   # …,workflows         → commit changes to .github/workflows/*.yml
+   #                       (minted as write; requires the App permission)
    ```
 
 5. Activate and mint:
@@ -96,9 +101,10 @@ clicks:
    → accept the review request. Done — the app now *can* grant Actions.
 3. Opt in per workspace: in the project's
    `.secure-container/workspace.env`, uncomment `GITHUB_PERMISSIONS` and
-   add `,actions` (run/log access) or `,actions:write` (also cancel /
-   re-run / dispatch); commit it there, as with the rest of the profile,
-   then on the host:
+   extend it — `,actions` (run/log access), `,actions:write` (also
+   cancel / re-run / dispatch), `,workflows` (commit
+   `.github/workflows/*.yml` edits) — commit it there, as with the rest
+   of the profile, then on the host:
 
    ```sh
    scc ws switch NAME=<name>
