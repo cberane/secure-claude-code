@@ -83,6 +83,15 @@ permissions_json() { # permissions_json "contents,pull_requests"
     printf '%s}' "$out"
 }
 
+# Single-line snippet of a (possibly pretty-printed) GitHub API response for
+# error messages: prefer the parsed `.message`, else show the first 200 bytes.
+resp_snippet() {
+    local msg
+    msg="$(printf '%s' "$1" | jq -r '.message // empty' 2>/dev/null || true)"
+    if [ -n "$msg" ]; then printf '%s' "$msg"; return; fi
+    printf '%s' "$1" | head -c 200 | tr '\n' ' '
+}
+
 # Throwaway JWT for a given key — proves openssl can sign with it (key
 # hygiene, doctor) and lets tests verify the JWT format without GitHub.
 cmd_jwt() { # cmd_jwt <key-path> <app-id>
@@ -139,11 +148,11 @@ mint_once() {
         "https://api.github.com/app/installations/$inst/access_tokens" \
         -d "$body" -m 30)" || { fail "GitHub API unreachable (curl failed)"; return 1; }
 
-    if printf '%s' "$resp" | grep -q '^{"message":'; then
-        fail "GitHub refused the mint ($(printf '%s' "$resp" | head -1 | cut -c1-200)) — check GITHUB_APP_ID / GITHUB_INSTALLATION_ID / key"; return 1
+    if printf '%s' "$resp" | grep -q '"message"'; then
+        fail "GitHub refused the mint: $(resp_snippet "$resp") — check GITHUB_APP_ID / GITHUB_INSTALLATION_ID / key"; return 1
     fi
-    token="$(printf '%s' "$resp" | jq -er '.token')" \
-        || { fail "unexpected mint response: $(printf '%s' "$resp" | head -1 | cut -c1-200)"; return 1; }
+    token="$(printf '%s' "$resp" | jq -er '.token' 2>/dev/null)" \
+        || { fail "unexpected mint response: $(resp_snippet "$resp")"; return 1; }
     expires_at="$(printf '%s' "$resp" | jq -r '.expires_at')"
 
     umask 077
