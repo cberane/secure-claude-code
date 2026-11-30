@@ -458,7 +458,7 @@ report 16 $? "31-day-old key: warning shown, commit allowed"
 out="$(KEY_META_PATH="$WORK/fixtures/expired/key.meta" KEY_AGE_MARKER="$WORK/marker17" \
     bash /opt/git-hooks/pre-commit 2>&1)"
 rc=$?
-{ [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'rotate-signing-key'; }
+{ [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'scc tls rotate-key'; }
 report 17 $? "46-day-old key: pre-commit aborts with rotation instructions"
 
 # --- 18: rotated key — old AND new signatures verify ----------------------
