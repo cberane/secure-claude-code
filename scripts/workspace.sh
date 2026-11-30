@@ -517,7 +517,8 @@ EGRESS=allowlist
 #GITHUB_INSTALLATION_ID=
 #GITHUB_REPO=org/name            # comma list for more repos: org/a,org/b
 #GITHUB_PERMISSIONS=contents,pull_requests,issues,administration
-#                                 (add ,actions for CI run/log access — minted as read)
+#                                 (,actions = CI run/log access; ,actions:write
+#                                  also lets the agent cancel/re-run runs)
 EOF
         # --- egress allowlist template (the "# why" convention) ---------------
         cat > "$path/egress/allowlist.txt" <<'EOF'
@@ -661,7 +662,7 @@ or override once with: scc ws switch NAME=$name FORCE=1"
     if [ -n "$(env_get "$tmp" GITHUB_APP_ID)" ] || \
        [ -n "$(env_get "$tmp" GITHUB_INSTALLATION_ID)" ] || \
        [ -n "$(env_get "$tmp" GITHUB_REPO)" ]; then
-        local gh_repo gh_perms p ok
+        local gh_repo gh_perms p ok tok lvl
         for k in GITHUB_APP_ID GITHUB_INSTALLATION_ID GITHUB_REPO; do
             [ -n "$(env_get "$tmp" "$k")" ] || die "incomplete GITHUB scope: $k is missing"
         done
@@ -673,13 +674,21 @@ or override once with: scc ws switch NAME=$name FORCE=1"
             printf '%s' "$p" | grep -Eq '\.git$' \
                 && die "GITHUB_REPO entry '$p': drop the .git suffix — GITHUB_REPO lists repo names (owner/name), not transport URLs; a trailing .git breaks the git wrapper scope match"
         done
+        # Tokens are "name" (defaults: write, except actions → read) or an
+        # explicit "name:read"/"name:write" level, comma-separated.
         gh_perms="$(env_get "$tmp" GITHUB_PERMISSIONS)"
         gh_perms="${gh_perms:-contents,pull_requests,issues,administration}"
         ok=1
         for p in ${gh_perms//,/ }; do
-            case " $KNOWN_PERMISSIONS " in *" $p "*) ;; *) ok=0 ;; esac
+            tok="${p%%:*}"
+            if [ "$tok" = "$p" ]; then lvl=""
+            else lvl="${p#*:}"; fi
+            case " $KNOWN_PERMISSIONS " in *" $tok "*) ;; *) ok=0 ;; esac
+            if [ -n "$lvl" ]; then
+                case " $lvl " in *" read "*|*" write "*) ;; *) ok=0 ;; esac
+            fi
         done
-        [ "$ok" = 1 ] || die "GITHUB_PERMISSIONS has an unknown token (allowed: $KNOWN_PERMISSIONS)"
+        [ "$ok" = 1 ] || die "GITHUB_PERMISSIONS token not recognized (name or name:read/name:write; allowed: $KNOWN_PERMISSIONS)"
         # The scope's mint key is a host secret, never committed: it must exist
         # in the machine-local secrets layer.
         [ -n "$(env_get "$SECRETS_FILE" GITHUB_APP_KEY_PATH)" ] \

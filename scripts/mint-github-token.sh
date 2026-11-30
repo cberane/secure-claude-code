@@ -72,19 +72,24 @@ app_jwt() { # app_jwt <key-path> <app-id>
         "$sig"
 }
 
-# permissions map for the mint body: contents,pull_requests,... -> JSON.
-# Each token mints as "write" — the app may hold wider permissions than a
-# token needs, but the mint can narrow and never widen. Exception: the
-# `actions` token always mints as READ: viewing runs + logs is what
-# CI-fixing needs; write would let the agent cancel/re-run/deliver-run —
-# deliberately kept out of the hourly token.
-permissions_json() { # permissions_json "contents,pull_requests"
-    local out="{" first=1 p want
+# permissions map for the mint body: "name" or "name:read|name:write",... -> JSON.
+# Defaults: every token mints as "write" (the app may hold wider permissions
+# than a token uses — the mint can narrow but never widen); `actions`
+# defaults to READ — viewing runs + logs is what CI-fixing needs. An
+# explicit level overrides the default: "actions:write" opts THIS token
+# into cancelling / re-running / dispatching workflow runs.
+permissions_json() { # permissions_json "contents,pull_requests,actions"
+    local out="{" first=1 p tok want
     for p in ${1//,/ }; do
-        want="write"; [ "$p" = "actions" ] && want="read"
+        tok="${p%%:*}"
+        if [ "$tok" = "$p" ]; then
+            want="write"; [ "$tok" = "actions" ] && want="read"
+        else
+            want="${p#*:}"
+        fi
         [ "$first" = 1 ] || out="$out,"
         first=0
-        out="$out\"$p\":\"$want\""
+        out="$out\"$tok\":\"$want\""
     done
     printf '%s}' "$out"
 }

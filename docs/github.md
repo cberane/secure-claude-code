@@ -34,9 +34,11 @@ per-project GitHub App ── mint ──> 1h installation token ──> secrets
 1. Create a GitHub **App** (user → Settings → Developer settings → GitHub
    Apps → New GitHub App), or reuse a per-project one:
    - Repository permissions: **Contents: R/W, Pull requests: R/W,
-     Issues: R/W, Administration: R/W, Actions: Read** (merge needs
-     Administration; Actions read is what lets the agent list workflow
-     runs and download logs to fix CI after a push).
+     Issues: R/W, Administration: R/W, Actions: R/W** (merge needs
+     Administration). The app is the *outer* bound: it may hold Actions
+     write, but a token only carries Actions (read: list runs, download
+     logs to fix CI) when `GITHUB_PERMISSIONS` lists `actions` —
+     `actions:write` opts it into run cancel/re-run/dispatch.
    - Webhook: deactivate. Anywhere settings fine.
 2. Install it **on the project's repositories only**; note the
    installation ID (from the install URL or `GET /user/installations`).
@@ -64,9 +66,10 @@ per-project GitHub App ── mint ──> 1h installation token ──> secrets
    GITHUB_INSTALLATION_ID=<numeric installation id>
    GITHUB_REPO=org/name            # comma list for more repos
    GITHUB_PERMISSIONS=contents,pull_requests,issues,administration
-   # GITHUB_PERMISSIONS=…,actions  → add actions for workflow run/log
-   #                                 access (minted as READ — run
-   #                                 cancel/re-rerun stays out of the token)
+   # …,actions           → CI run/log access (list runs, download logs)
+   # …,actions:write     → additionally cancel / re-run / dispatch runs;
+   #                       a token:level suffix always wins over the
+   #                       token's default level (all others: write)
    ```
 
 5. Activate and mint:
@@ -85,14 +88,17 @@ app owner and the installation owner are the same person here, it is two
 clicks:
 
 1. Open `https://github.com/settings/apps/<app-slug>` → **Permissions ->
-   Repository permissions** → set **Actions: Read** → save. GitHub marks
-   the change **pending** and puts a review request on every installation.
+   Repository permissions** → set **Actions: Write** (write covers the
+   read endpoints too; a later read-only opt-in needs no browser pass)
+   → save. GitHub marks the change **pending** and puts a review request
+   on every installation.
 2. `https://github.com/settings/installations` → **Configure** on the app
    → accept the review request. Done — the app now *can* grant Actions.
 3. Opt in per workspace: in the project's
    `.secure-container/workspace.env`, uncomment `GITHUB_PERMISSIONS` and
-   add `,actions` (commit it there, as with the rest of the profile), then
-   on the host:
+   add `,actions` (run/log access) or `,actions:write` (also cancel /
+   re-run / dispatch); commit it there, as with the rest of the profile,
+   then on the host:
 
    ```sh
    scc ws switch NAME=<name>
