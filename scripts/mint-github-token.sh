@@ -207,6 +207,11 @@ cmd="${1:-}"
 case "$cmd" in
     jwt)   shift; cmd_jwt "$@" ;;
     mint)
+        # Pre-mint hygiene (docs/github.md): catch/fix configs that would
+        # break token push (trailing .git in GITHUB_REPO, ssh remotes) and
+        # warn about remotes outside the scope — before the consent box so
+        # it shows the corrected repos.
+        [ -x "$script_dir/scope-hygiene.sh" ] && "$script_dir/scope-hygiene.sh"
         consent
         mkdir -p secrets/github-space
         mint_once || exit 1

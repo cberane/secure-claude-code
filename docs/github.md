@@ -93,6 +93,25 @@ every mode.
 Token expired and no refresher? Pushes fail with the helper's hint — run
 `scc renew` / `scc token` on the host.
 
+### What `scc token` repairs
+
+Minting runs `scripts/scope-hygiene.sh` first (interactive: Y/N per item;
+non-interactive: findings only, nothing modified):
+
+- **`GITHUB_REPO` entries ending in `.git`** are stripped from the
+  merge-chain sources (repo-anchored `workspace.env`,
+  `workspaces/<name>.env`) and `.env` is regenerated — legacy
+  hand-managed setups are fixed directly. The mint API call is immune
+  (it normalizes the suffix), but the git wrapper in older sandbox
+  images compares the raw entry and blocks pushes anyway.
+- **github.com remotes using ssh** (scp-style or `ssh://`, optional
+  port) are offered a rewrite to https: the installation token rides
+  ONLY on HTTPS, so an ssh remote looks configured but can never push.
+- **Remotes pointing outside the GITHUB scope** are only noted — a push
+  there is blocked by design; widening the scope is a mint-step /
+  GitHub-side decision, never a local rewrite.
+
+
 ### origin/HEAD bookkeeping
 
 `git fetch` never creates `refs/remotes/origin/HEAD` — only `git clone`

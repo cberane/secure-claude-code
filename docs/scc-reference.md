@@ -111,7 +111,9 @@ Details in [docs/github.md](github.md).
 | `scc gh app-rescue KEY=<path> [APP_ID=<id>]` | `make gh-app-wire` | re-wires an App |
 
 - **`scc token`** — mints a fresh 1 h project-scoped installation token
-  and hands it to the host `gh`. Break-glass / manual use.
+  and hands it to the host `gh`. Break-glass / manual use. Right before
+  minting, `scope-hygiene.sh` repairs configs that would break token
+  push (see docs/github.md, "What `scc token` repairs").
 - **`scc renew`** — keeps the token fresh (~every 50 min) beside a
   running session for long work. The token's lifetime is one hour by
   design; `scc doctor`'s GitHub checks fail with 401 on a stale one and
