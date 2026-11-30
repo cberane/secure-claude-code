@@ -190,7 +190,8 @@ manifest="$(jq -cn \
       hook_attributes: {url: $url, active: false},
       redirect_url: $redirect, public: false,
       default_permissions: {contents: "write", pull_requests: "write",
-                            issues: "write", administration: "write"}}')"
+                            issues: "write", administration: "write",
+                            actions: "read"}}')"
 printf '%s' "$manifest" | jq -e '.default_permissions.contents == "write"' >/dev/null \
     || die "manifest build failed"
 
@@ -254,7 +255,8 @@ cat >&2 <<EOF
 │
 │ It auto-submits the manifest (name: $app_name,
 │ permissions contents/pull_requests/issues/administration
-│ = write, webhooks off) to GitHub's app-creation form.
+│ = write, actions = read, webhooks off) to GitHub's
+│ app-creation form.
 │
 │   1. click "Create GitHub App"
 │   2. click "Install", "Only select repositories",

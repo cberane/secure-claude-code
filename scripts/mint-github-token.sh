@@ -73,12 +73,18 @@ app_jwt() { # app_jwt <key-path> <app-id>
 }
 
 # permissions map for the mint body: contents,pull_requests,... -> JSON.
+# Each token mints as "write" — the app may hold wider permissions than a
+# token needs, but the mint can narrow and never widen. Exception: the
+# `actions` token always mints as READ: viewing runs + logs is what
+# CI-fixing needs; write would let the agent cancel/re-run/deliver-run —
+# deliberately kept out of the hourly token.
 permissions_json() { # permissions_json "contents,pull_requests"
-    local out="{" first=1 p
+    local out="{" first=1 p want
     for p in ${1//,/ }; do
+        want="write"; [ "$p" = "actions" ] && want="read"
         [ "$first" = 1 ] || out="$out,"
         first=0
-        out="$out\"$p\":\"write\""
+        out="$out\"$p\":\"$want\""
     done
     printf '%s}' "$out"
 }

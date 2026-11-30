@@ -517,6 +517,7 @@ EGRESS=allowlist
 #GITHUB_INSTALLATION_ID=
 #GITHUB_REPO=org/name            # comma list for more repos: org/a,org/b
 #GITHUB_PERMISSIONS=contents,pull_requests,issues,administration
+#                                 (add ,actions for CI run/log access — minted as read)
 EOF
         # --- egress allowlist template (the "# why" convention) ---------------
         cat > "$path/egress/allowlist.txt" <<'EOF'
