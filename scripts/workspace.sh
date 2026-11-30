@@ -669,6 +669,8 @@ or override once with: scc ws switch NAME=$name FORCE=1"
         for p in $gh_repo; do
             printf '%s' "$p" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' \
                 || die "GITHUB_REPO entry '$p' is not owner/name"
+            printf '%s' "$p" | grep -Eq '\.git$' \
+                && die "GITHUB_REPO entry '$p': drop the .git suffix — GITHUB_REPO lists repo names (owner/name), not transport URLs; a trailing .git breaks the git wrapper scope match"
         done
         gh_perms="$(env_get "$tmp" GITHUB_PERMISSIONS)"
         gh_perms="${gh_perms:-contents,pull_requests,issues,administration}"

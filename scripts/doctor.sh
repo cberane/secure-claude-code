@@ -623,6 +623,7 @@ else
     detail33="no token mounted — mint on the HOST (scc token / scc renew)"
     if [ -s "$gh_scope" ]; then
         repo="${GITHUB_REPO%%,*}"
+        repo="${repo%.git}"
         full=""
         for _ in 1 2 3; do
             full="$(gh api "repos/$repo" --jq .full_name 2>"$WORK/gh33.err")"
