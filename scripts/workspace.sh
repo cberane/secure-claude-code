@@ -106,6 +106,18 @@ env_get() { # env_get <file> <key>
         | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
 }
 
+# Strip a leaked .git suffix from GITHUB_REPO entries (comma list aware) in an
+# env file. The canonical sed lives in scope-hygiene.sh fix_dotgit() — keep the
+# two in sync; the writer-side normalizer is owner_repo_of in gh-app-setup.sh
+# (a .git suffix that still shows up here comes from hand-edits or older
+# images). Quoted values ("org/repo.git") are not touched: consumers match the
+# unquoted spelling too, and switch validation still dies on a residual one.
+strip_dotgit() { # strip_dotgit <file> — rc 0 when the file was changed
+    [ -f "$1" ] || return 1
+    grep -q '^GITHUB_REPO=.*\.git' "$1" || return 1
+    sed -i -e '/^GITHUB_REPO=/s/\.git,/,/g;/^GITHUB_REPO=/s/\.git$//' "$1"
+}
+
 # Content below the generated header (or the whole file if not generated).
 payload() { # payload <file>
     if grep -q '^# sha256:' "$1"; then
@@ -666,6 +678,28 @@ or override once with: scc ws switch NAME=$name FORCE=1"
         for k in GITHUB_APP_ID GITHUB_INSTALLATION_ID GITHUB_REPO; do
             [ -n "$(env_get "$tmp" "$k")" ] || die "incomplete GITHUB scope: $k is missing"
         done
+        # Repair pass: a .git-suffixed GITHUB_REPO (copied from the clone URL,
+        # e.g. by older onboarding runs or a hand edit) is normalized IN THE
+        # SOURCES instead of blocking the switch — the strip is exactly what
+        # `scc token` (scope hygiene) and the consumers themselves do, and
+        # .env is regenerated below from the repaired chain. Must run BEFORE
+        # the validation loop: repair-and-continue inside `for p in $gh_repo`
+        # would iterate stale words.
+        gh_repo="$(env_get "$tmp" GITHUB_REPO)"
+        if printf '%s' "$gh_repo" | grep -q '\.git'; then
+            local repaired_files repaired_f
+            repaired_files=""
+            for repaired_f in ${repo_profile:+"$repo_profile"} "$ws"; do
+                if strip_dotgit "$repaired_f"; then
+                    repaired_files="${repaired_files:+$repaired_files, }$repaired_f"
+                fi
+            done
+            if [ -n "$repaired_files" ]; then
+                echo "workspace: repaired GITHUB_REPO '$gh_repo' (stripped the .git suffix) in $repaired_files" >&2
+                merged="$(merged_for "$name")"
+                printf '%s\n' "$merged" > "$tmp"
+            fi
+        fi
         gh_repo="$(env_get "$tmp" GITHUB_REPO)"
         gh_repo="${gh_repo//,/ }"
         for p in $gh_repo; do
@@ -1080,6 +1114,22 @@ case "${1:-}" in
     new)     shift; cmd_new "$@" ;;
     add)     shift; cmd_add "$@" ;;
     switch)  shift; cmd_switch "$@" ;;
+    # Hidden test/repair primitive (doctor check 37): strip .git suffixes from
+    # GITHUB_REPO in the given file(s), rc 0 when anything was changed. Not in
+    # the usage text — switch repairs sources itself; this exists because a
+    # full switch cannot run on a scratch root (repo_root is hardcoded).
+    dotgit-repair)
+        shift
+        [ $# -ge 1 ] || { echo "usage: scripts/workspace.sh dotgit-repair <env-file>..." >&2; exit 2; }
+        fixed_any=0
+        for f in "$@"; do
+            if strip_dotgit "$f"; then
+                echo "workspace: stripped .git from GITHUB_REPO in $f"
+                fixed_any=1
+            fi
+        done
+        [ "$fixed_any" = 1 ] || { echo "workspace: no .git-suffixed GITHUB_REPO entries" >&2; exit 1; }
+        ;;
     prune)   cmd_prune ;;
     rm)      shift; cmd_rm "$@" ;;
     scope-off) scope_off ;;
