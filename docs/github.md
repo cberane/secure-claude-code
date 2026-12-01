@@ -150,6 +150,13 @@ non-interactive: findings only, nothing modified):
   hand-managed setups are fixed directly. The mint API call is immune
   (it normalizes the suffix), but the git wrapper in older sandbox
   images compares the raw entry and blocks pushes anyway.
+
+  The same suffix is now handled before hygiene ever gets to it: onboarding
+  parses the `origin` remote to a bare `owner/name` when it writes
+  `GITHUB_REPO` (the `.git` suffix and a trailing slash are gone by
+  construction), and `scc ws switch` auto-repairs a leaked suffix in the
+  sources (unasked — it is deterministic) and continues, instead of
+  failing with "drop the .git suffix". Doctor checks 36/37 assert both.
 - **github.com remotes using ssh** (scp-style or `ssh://`, optional
   port) are offered a rewrite to https: the installation token rides
   ONLY on HTTPS, so an ssh remote looks configured but can never push.

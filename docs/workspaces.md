@@ -183,3 +183,9 @@ the generated `.env` must match its checksum and name the active
 workspace, and the `.learning-mode` marker must agree with the declared
 `EGRESS` posture. A red 26 almost always means "rerun
 `scc ws switch NAME=<active>`".
+
+One input is normalized instead of guarded: a `GITHUB_REPO` entry ending
+in `.git` (copied from the clone URL, e.g. by hand) is stripped directly
+in the sources — `scc ws switch` repairs it, says so, and continues
+(check 37; docs/github.md "What `scc token` repairs"). Everything else a
+switch would find inconsistent still fails the switch.

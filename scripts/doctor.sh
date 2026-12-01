@@ -2,7 +2,7 @@
 # doctor.sh — hardening self-test. Covers the 19 acceptance criteria, plus
 # per-toolchain function checks (20-23, 28) for each enabled toolchain, the
 # dev-CA checks (24 container / 25 host, docs/https.md) and the GitHub
-# space checks (29-31 host, 32-34 container, docs/github.md).
+# space checks (29-31, 36-37 host / 32-34 container, docs/github.md).
 #
 #   scripts/doctor.sh --host   : run on the HOST (via `make doctor`).
 #                                Runs host-side checks 11, 15 and 25 (plus
@@ -85,7 +85,7 @@ if [ "${1:-}" = "--host" ]; then
     $COMPOSE run --rm claude-code doctor
     container_rc=$?
     echo
-    echo "=== Host-side checks (11, 15, 25 — plus 26 with workspaces, 29-31 with GitHub config) ==="
+    echo "=== Host-side checks (11, 15, 25 — plus 26 with workspaces, 29-31 with GitHub config, 36-37 GITHUB_REPO hygiene) ==="
 
     env_get() { # minimal quoted-value reader (same semantics as workspace.sh)
         [ -f "$1" ] || return 0
@@ -246,6 +246,45 @@ if [ "${1:-}" = "--host" ]; then
     fi
     report 31 $ok "GitHub mint key + token file hygiene" \
         "key path: ${kp:-<unset>} — docs/github.md (key stays HOST-side, never committable)"
+
+    # --- 36: writer-side GITHUB_REPO normalization (gh-app-setup --parse) ----
+    # The onboarding parse must emit bare owner/name for every clone-URL form
+    # GitHub hands out (incl. the .git suffix and a trailing slash) and refuse
+    # non-github hosts / ownerless URLs. Regression for the gtd-app report:
+    # init used to write GITHUB_REPO=<owner>/<repo>.git verbatim, which then
+    # blocked `scc ws switch` until `scc token` hygiene repaired it.
+    ok=0
+    positive="https://github.com/org/repo.git git@github.com:org/repo.git ssh://git@github.com/org/repo.git https://user@github.com/org/repo.git https://github.com/org/repo/ org/repo"
+    for u in $positive; do
+        out="$(scripts/gh-app-setup.sh --parse "$u" 2>/dev/null)" || ok=1
+        [ "$out" = "org/repo" ] || ok=1
+    done
+    for u in "https://gitlab.com/org/repo.git" "https://github.com/solo" ""; do
+        scripts/gh-app-setup.sh --parse "$u" >/dev/null 2>&1 && ok=1
+    done
+    report 36 $ok "onboarding parses origin URLs to bare owner/name (.git, trailing slash stripped)" \
+        "scripts/gh-app-setup.sh --parse <url>"
+
+    # --- 37: switch-time .git repair (scripts/workspace.sh dotgit-repair) ---
+    # `scc ws switch` normalizes a leaked .git suffix IN THE SOURCES instead
+    # of dying; this exercises the repair primitive it calls (the hidden
+    # dotgit-repair dispatch) directly on scratch fixtures — a full switch
+    # cannot run without the container machine.
+    tmpd="$WORK_HOST/dotgit"
+    mkdir -p "$tmpd"
+    printf 'EGRESS=allowlist\nGITHUB_REPO=org/repo.git,org/other.git\nPROJECTS_DIR=/tmp/x\n' > "$tmpd/a.env"
+    printf 'GITHUB_REPO=clean/one\nOTHER=1\n' > "$tmpd/b.env"
+    ok=0
+    scripts/workspace.sh dotgit-repair "$tmpd/a.env" >/dev/null 2>&1 || ok=1
+    if [ "$(env_get "$tmpd/a.env" GITHUB_REPO)" != "org/repo,org/other" ] \
+        || [ "$(env_get "$tmpd/a.env" EGRESS)" != "allowlist" ] \
+        || [ "$(env_get "$tmpd/a.env" PROJECTS_DIR)" != "/tmp/x" ]; then
+        ok=1    # value repaired — neighbors untouched
+    fi
+    scripts/workspace.sh dotgit-repair "$tmpd/b.env" >/dev/null 2>&1 && ok=1
+    [ "$(env_get "$tmpd/b.env" GITHUB_REPO)" = "clean/one" ] || ok=1
+    report 37 $ok "ws switch repairs .git-suffixed GITHUB_REPO entries in place (no-op on clean)" \
+        "scripts/workspace.sh dotgit-repair <env-file>"
 
     # Informational, never affects the check results: old images left behind
     # by rebuilds (e.g. after the update-image skill) linger as dangling.
