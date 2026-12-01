@@ -162,7 +162,7 @@ if command -v "$engine" >/dev/null 2>&1; then
     # 'docker', dind is intentionally never started).
     core=(egress-proxy)
     case ",$(env_get .env TOOLCHAINS | tr -d ' ')," in *,docker,*) core+=(dind-daemon dind-guard) ;; esac
-    for svc in ${core[@]}; do
+    for svc in "${core[@]}"; do
         # runs with cwd = repo root, so compose picks up .env (project name, …)
         if [ -n "$("$engine" compose "${compose_files[@]}" ps -q "$svc" 2>/dev/null | head -1)" ]; then
             up=$(( up + 1 ))
