@@ -117,25 +117,67 @@ on the first switch.
 
 ## What a switch does
 
-`scripts/workspace.sh switch` compares old and new configuration and picks
-the cheapest apply path:
+`scripts/workspace.sh switch` always rebuilds the images (cache hits make
+this seconds) and recreates exactly the containers the definition touched —
+the running environment stays in sync with the definition, not heuristics:
 
 | Change | Action |
 |---|---|
-| Nothing effective | none — values apply to new sessions automatically |
+| Anything | `scc build` — always (cache hits are quick) |
+| Nothing effective | `scc up` — recreates only containers whose definition changed (nothing was running → only the build runs) |
 | Workspace allowlist fragment | `scc egress reload` (proxy only; sessions keep running) |
-| `PROJECTS_DIR` / `DIND_MEM_LIMIT` | `scc restart` (only if the sandbox is running) |
-| `TOOLCHAINS` | `scc build && scc restart` |
+| `HOST_PORTS` | `scc egress reload-ports` (recreates the ingress and the dind guard; ports are declared in the workspace — see below) |
+| `PROJECTS_DIR` / `DIND_MEM_LIMIT` | recreate of the affected containers via `scc up` (only when running; a changed `DIND_MEM_LIMIT` recreates the dind sidecar and with it its nested containers) |
+| `TOOLCHAINS` | `scc restart` (full teardown+start — only changed profile membership needs orphan cleanup; the dind sidecar dies with it) |
 | `EGRESS` posture | `scc egress learn` / `scc egress learn-off` (see below) |
 
 BuildKit caches image layers per `TOOLCHAINS` value, so switching between
 combinations you have built before is a cache-hit retag — seconds, not a
 full rebuild.
 
-If a session (`claude-session`) is running and the switch needs a restart,
-it asks before killing it — a restart also drops the dind sidecar and every
-nested container (databases, mailpit, ...). `WS_ACK=yes` skips the prompt
-for automation.
+If a session (`claude-session`) is running and the switch would recreate
+it (the definition changed at all — any applied value counts), it asks
+before killing it. A `TOOLCHAINS` change additionally tears down dind and
+every nested container (databases, mailpit, ...). `WS_ACK=yes` skips the
+prompt for automation.
+
+## Host-reachable ports: `HOST_PORTS`
+
+A workspace may declare further ports the host publishes (loopback-only,
+inbound-only — the sandbox has no outbound path through them):
+
+```sh
+# workspaces/<name>.env (or .secure-container/workspace.env)
+HOST_PORTS=3000,8899
+```
+
+`scc ws switch` validates the list and regenerates the whole chain:
+
+- `compose.ingress.yml` — the generated ingress service, publishing the
+  pre-wired set (`8080 5173 5432 8025 8443`) **plus** the declared ports,
+  `127.0.0.1`-bound only.
+- `ingress/host-ports.cfg` — per-port haproxy listens (session first,
+  dind backup, mirroring the pre-wired 8080).
+- `dind/host-ports.cfg` — per-port 1:1 pass-throughs on the dind guard,
+  so apps published inside dind on those ports are reachable from the
+  host at the same port.
+
+Refused at switch time: duplicates, ports below 1024, and pre-wired
+ports — `1025 3000 3306 6379 7700 8000-8100 9000 9200 11211` are already
+forwarded inside the dind chain, `8080 5173 5432 8025 8443` are already
+published, `2375/2376` is the docker API. Those work without an entry;
+listing one dies with a pointer to the pre-wired port.
+
+Inside the container, the list rides the generated `.env` into the
+session environment: the agent checks `printenv HOST_PORTS` and binds its
+dev server to `0.0.0.0:<one of the listed ports>` (sandbox/CLAUDE.md
+documents this). Doctor check 38 asserts the generated chain matches the
+declaration. Apply with `scc egress reload-ports` after a manual
+regeneration; the switch does it automatically.
+
+The manual three-file recipe (ingress bind + override port + dind
+forward, `scc egress reload-ingress`) still works as a
+[machine-local alternative](../docker-compose.override.example.yml).
 
 ## Research workspaces: `EGRESS=learning`
 

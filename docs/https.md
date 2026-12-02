@@ -60,9 +60,10 @@ as Administrator) or Linux (`/etc/hosts`):
 127.0.0.1 myapp.test
 ```
 
-And enable the 8443 ingress port if you haven't: it is part of the example
-override (`docker-compose.override.example.yml`); after adding it to your
-override, apply with `scc egress reload-ingress`.
+And enable the 8443 ingress port if you haven't: it is part of the
+generated ingress chain (`compose.ingress.yml`, written by
+`scc ws switch`); if the file predates a HOST_PORTS change, apply with
+`scc egress reload-ports`.
 
 ## Per project
 
@@ -190,4 +191,4 @@ when needed: `php -d curl.cainfo="$CURL_CA_BUNDLE" ...`.
 | Cert shown as expired | Leaf older than 3 days and nginx still serves the in-memory copy — `scc tls renew`, then reload nginx. |
 | `SEC_ERROR_UNKNOWN_ISSUER` only in Firefox | `security.enterprise_roots.enabled` not set. |
 | `curl: (60)` inside the sandbox | Session started before `scc tls certs` — start a fresh session so the entrypoint picks up the CA. |
-| Browser can't connect at all | 8443 missing from the override `ports:` (then `scc egress reload-ingress`), or the hosts-file entry is missing. |
+| Browser can't connect at all | 8443 missing from the override `ports:` (then `scc egress reload-ports`), or the hosts-file entry is missing. |

@@ -132,6 +132,7 @@ Details in [docs/egress.md](egress.md).
 | `scc egress reload` | `make reload-egress` | rebakes proxy |
 | `scc egress reload-images` | `make reload-images` | recreates dind guard |
 | `scc egress reload-ingress` | `make reload-ingress` | recreates ingress |
+| `scc egress reload-ports` | `make reload-ports` | recreates ingress + dind guard (HOST_PORTS chain) |
 | `scc egress learn` | `make learn` | opens + logs egress |
 | `scc egress learn-off` | `make learn-off` | closes + rebakes |
 | `scc egress learned` | `make learned` | distills allowlist |
@@ -145,8 +146,9 @@ Details in [docs/egress.md](egress.md).
   `<project>/egress/allowlist.txt` with `# why` comments (machine-local,
   never committed).
 - **`scc egress reload-images`** — recreate only the dind guard after an
-  edit to `dind/images-allowlist.txt`; **`reload-ingress`** — after an
-  ingress port/config change.
+  edit to `dind/images-allowlist.txt`; **`reload-ports`** — after a
+  HOST_PORTS change (the whole generated chain, [docs/workspaces.md](workspaces.md));
+  **`reload-ingress`** — after a manual ingress config change.
 - **`scc egress learn`** — opens + logs ALL egress for one research pass
   (the signing key is removed while it is on, and doctor intentionally
   goes red). Gated: with language toolchains active, `confirm-learn`
@@ -305,7 +307,7 @@ it calls (all in the Makefile, the implementation in `scripts/`):
 | `gh app` | `gh-app` |
 | `gh app-rescue` | `gh-app-wire` |
 | `egress reload` / `egress-reload` | `reload-egress` |
-| `egress reload-images` / `reload-ingress` | `reload-images` / `reload-ingress` |
+| `egress reload-images` / `reload-ingress` / `reload-ports` | `reload-images` / `reload-ingress` / `reload-ports` |
 | `egress learn` / `learn-off` / `learned` | `learn` / `learn-off` / `learned` |
 | `egress scope-off` / `scope-on` | `scope-off` / `scope-on` |
 | `egress denied` / `denied` | `denied` |
