@@ -23,6 +23,9 @@ egress/allowlist.txt
 egress/allowlist.workspace.txt
 egress/allowlist.project.txt
 egress/allowlist.git-scope.txt
+ingress/host-ports.cfg
+dind/host-ports.cfg
+compose.ingress.yml
 dind/images-allowlist.txt
 skills-remote/
 docker-compose.override.yml

@@ -13,12 +13,15 @@
 services: {}
 
 # --- Example 1: host ingress ----------------------------------------------
-# Reach a sandbox dev server at http://localhost:8080, plus selected
-# services published inside dind (vite, postgres, mailpit UI). Inbound-only
-# (no outbound path for the sandbox); target logic in ingress/haproxy.cfg.
-# To expose another port, bind it there AND list it here. Keep the
-# "127.0.0.1:" prefix — publishing on 0.0.0.0 would put the sandbox's
-# services on your LAN.
+# LEGACY — superseded: the ingress service is now GENERATED as
+# compose.ingress.yml (scripts/workspace.sh, on every `scc ws switch`).
+# Declare further ports in the workspace (HOST_PORTS=3000,8899 in
+# workspaces/<name>.env or .secure-container/workspace.env) and let the
+# switch regenerate the chain (ingress/host-ports.cfg, dind/host-ports.cfg,
+# compose.ingress.yml). Removing this block from your override, then
+# (RE)GENERATING THE GENERATED FILES via a switch, replaces this example.
+# Keep the "127.0.0.1:" prefix — publishing on 0.0.0.0 would put the
+# sandbox's services on your LAN.
 #
 # Replace the `services: {}` line above with this block:
 #

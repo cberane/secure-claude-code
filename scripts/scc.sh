@@ -129,6 +129,7 @@ github|gh app-rescue KEY=… [APP_ID=…]|re-wire an App from an existing PEM ke
 egress|egress reload|apply an allowlist edit by rebuilding only the proxy (sessions kept)|docs/egress.md
 egress|egress reload-images|recreate only the dind guard after an image-allowlist edit|docs/egress.md
 egress|egress reload-ingress|recreate only the ingress after a port/config change
+egress|egress reload-ports|recreate ingress + dind guard after a HOST_PORTS change (docs/workspaces.md)
 egress|egress learn|open + log ALL egress for one research pass (signing key removed)|docs/egress.md
 egress|egress learn-off|leave learning mode and rebake the proxy with the allowlist
 egress|egress learned|distill the logged domains into a minimal allowlist
@@ -350,7 +351,7 @@ cmd_egress() {
             ishelp "${1:-}" && { help_detail "egress reload"; return 0; }
             run_make reload-egress
             ;;
-        reload-images|reload-ingress)
+        reload-images|reload-ingress|reload-ports)
             ishelp "${1:-}" && { help_detail "egress $sub"; return 0; }
             run_make "$sub"
             ;;
