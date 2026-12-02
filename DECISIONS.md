@@ -405,6 +405,29 @@ placed in `docs/signing.md` and `egress/allowlist.txt`.
   a project folder. Guard lives in `scripts/scc.sh` (`guard_session`);
   the Makefile layer stays open because `make claude` is the plumbing.
 
+### Host-ready ports (HOST_PORTS) — 2026-12-02
+
+- **The host ingress is generated, not hand-editable.** `scc ws switch`
+  writes `compose.ingress.yml` (the ingress service, loopback publishes =
+  fixed set + `HOST_PORTS`), `ingress/host-ports.cfg` and
+  `dind/host-ports.cfg` (per-port listens / dind pass-throughs), mounted
+  as secondary haproxy configs. Tracked base configs stay untouched; the
+  generated state is gitignored and re-derived from the workspace on
+  every switch (doctor 38 asserts consistency). A user override that
+  still defines `ingress` is refused — merge ambiguity beats convenience.
+- **Pre-specified ports are refused, not filtered.** `HOST_PORTS` dies on
+  anything the chain already wires (ingress publishes, dind guard binds,
+  1-1023): a collision would silently publish nothing or double-bind a
+  haproxy config, and "already reachable, just use it" is the honest
+  answer.
+- **Switch always rebuilds the images and recreates what changed.**
+  `make build` runs on every switch (cache hits ≈ seconds; images can
+  never drift from the definition), then targeted applies: `up -d`
+  recreates only containers whose definition changed; teardown-restart
+  only when `TOOLCHAINS` (profile membership) changes — the only case
+  that genuinely needs orphan cleanup. The WS_ACK prompt now covers any
+  session-recreating switch.
+
 ## Scope
 
 - **No `.devcontainer/`** — deliberately omitted: Makefile + compose

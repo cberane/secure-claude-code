@@ -35,7 +35,7 @@ edits there are surgical targets:
 |---|---|---|
 | `egress/allowlist.txt` | `scc egress reload` | only the proxy |
 | `dind/images-allowlist.txt` | `scc egress reload-images` | only the guard |
-| `ingress/haproxy.cfg` / override ports | `scc egress reload-ingress` | only the ingress |
+| `ingress/haproxy.cfg` / `compose.ingress.yml` / the host-ports fragments | `scc egress reload-ports` | ingress + dind guard |
 
 A running session survives all three. Editing the egress allowlist is the
 common case — see [egress.md](egress.md).

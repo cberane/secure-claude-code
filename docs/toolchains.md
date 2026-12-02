@@ -101,13 +101,11 @@ explicitly forbid proxy values in project files.
 
 ### Host browser access (ingress)
 
-Enable the ingress override (`docker-compose.override.example.yml`) to
-reach a sandbox dev server at `http://localhost:8080` — inbound-only; it
-forwards to the interactive session (`claude-session:8080`) or, as backup,
-to an app published inside dind (`dind:8080`).
-
-Selected service ports of the nested stack come along, all bound to
-`127.0.0.1` on the host:
+The host ingress is generated: `scc ws switch` writes
+`compose.ingress.yml` (the ingress service) plus the two haproxy
+fragments, publishing the fixed set on `127.0.0.1` — inbound-only; each
+port forwards to the interactive session (`claude-session:<port>`) or,
+as backup, to an app published inside dind (`dind:<port>`).
 
 | Host port | Service |
 |---|---|
@@ -117,14 +115,16 @@ Selected service ports of the nested stack come along, all bound to
 | 5432 | postgres (attach a host DB client) |
 | 5173 | vite |
 
+Further ports: declare `HOST_PORTS=3000,8899` in the workspace
+([docs/workspaces.md](workspaces.md), "Host-reachable ports") — the next
+`scc ws switch` publishes them at `http://localhost:<port>` and the
+container documents the list (`printenv HOST_PORTS` inside the sandbox).
+Refused: duplicates, low ports, and every pre-wired port.
+
 Never publish on `0.0.0.0` — that would put the sandbox's services on
 your LAN. Note that a host process can reach the nested database with
 whatever credentials the stack uses; that is the same exposure class as
 the 8080 publication, limited to loopback.
-
-To add a further port: bind it in `ingress/haproxy.cfg`, list it under the
-override's `ports:`, and make sure `dind/haproxy.cfg` (`listen app_ports`)
-forwards it too. Apply with `scc egress reload-ingress`.
 
 ## Custom seccomp
 

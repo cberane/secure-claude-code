@@ -89,7 +89,10 @@ url_in_scope() {
     path="${path%/}"
     local r
     for r in ${GITHUB_REPO//,/ }; do
-        [ "$path" = "$r" ] && return 0
+        # Tolerate the common "name.git" spelling: GITHUB_REPO lists repo
+        # NAMES, but a .git suffix that leaks in from a remote URL must not
+        # break matching (the mint script normalizes the same way).
+        [ "$path" = "${r%.git}" ] && return 0
     done
     return 1
 }

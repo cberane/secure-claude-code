@@ -39,6 +39,36 @@ env_set() { # env_set <file> <key> <value> — replace, or append past templates
     printf '%s=%s\n' "$key" "$value" >> "$file"
 }
 
+# owner_repo_of <url> → prints "owner/name" (normalized), rc 1 on non-github
+# or unparseable input. Accepts https:// (with or without a user@ part),
+# ssh://, scp-style (git@github.com:) and a bare owner/name — the forms
+# remote get-url produces, as the user gets them from GitHub's copy button,
+# i.e. WITH the .git suffix and possibly a trailing slash. Both are stripped
+# here (and only here) so GITHUB_REPO is written as a repo name from the
+# start; every later consumer (mint script, git wrapper, doctor, scope
+# hygiene) normalizes defensively, but the writer must not need that
+# forgiveness. Same rule as scope-hygiene.sh normalize().
+owner_repo_of() { # owner_repo_of <url>
+    local u="$1" re
+    u="${u%%\?*}"   # drop query params
+    u="${u%/}"      # one trailing slash ("https://github.com/o/r/")
+    # Strip the transport: host must be github.com exactly. The path
+    # separator class absorbs the "/" (or the ":" of the scp form); a
+    # optional [:digits] port is not modeled for (nothing git produces).
+    re='^(https?|ssh)://([^/]+@)?github\.com[:/]+(.*)'
+    if [[ "$u" =~ $re ]]; then
+        u="${BASH_REMATCH[3]}"
+    else
+        re='^git@github\.com:(.*)'
+        if [[ "$u" =~ $re ]]; then
+            u="${BASH_REMATCH[1]}"
+        fi
+    fi
+    u="${u%.git}"   # the clone-URL suffix
+    printf '%s' "$u" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || return 1
+    printf '%s\n' "$u"
+}
+
 # Shared wiring: with app id + PEM known (either flow), finish the job —
 # probe the installation id, write profile + secrets, print the summary.
 wire_install() { # wire_install <app_id> <slug> <owner_repo> <pem_path> <sc-dir>
@@ -85,6 +115,15 @@ Next:
 EOF
 }
 
+# --- parse mode: print the normalized owner/repo for a git URL (rc 1 when
+# --- it is not a github.com owner/name). Test-only surface (doctor check 36)
+# --- and handy for eyeballing what onboarding would write.
+#   gh-app-setup.sh --parse <url>
+if [ "${1:-}" = "--parse" ]; then
+    owner_repo_of "${2:-}" || exit 1
+    exit 0
+fi
+
 # --- rescue mode: a PEM was manually generated/downloaded for an app whose
 # --- manifest creation SUCCEEDED but whose exchange failed (or a key created
 # --- later via the app's settings page, the official fallback).
@@ -104,10 +143,8 @@ if [ "${1:-}" = "--wire" ]; then
     repo="$(cd "$repo" && pwd)"
     sc="$repo/.secure-container"
     [ -f "$sc/workspace.env" ] || die "$sc missing — run 'scc ws add PROJECT=$repo' first"
-    owner_repo="$(printf '%s' "$(git -C "$repo" remote get-url origin 2>/dev/null || true)" \
-        | sed -E 's#^(https?|ssh)://[^/@]+@?github\.com[:/]##; s#^git@github\.com:##; s#\.git$##' \
-        | grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || true)"
-    [ -n "$owner_repo" ] || die "no github origin in $repo"
+    owner_repo="$(owner_repo_of "$(git -C "$repo" remote get-url origin 2>/dev/null || true)")" \
+        || die "no github origin in $repo"
 
     for tool in curl jq; do
         command -v "$tool" >/dev/null || die "$tool is required"
@@ -162,10 +199,7 @@ sc="$path/.secure-container"
 app_name="${2:-}"
 origin="$(git -C "$path" remote get-url origin 2>/dev/null || true)"
 [ -n "$origin" ] || die "no 'origin' remote in $path"
-owner_repo="$(printf '%s' "$origin" \
-    | sed -E 's#^(https?|ssh)://[^/@]+@?github\.com[:/]##; s#^git@github\.com:##' \
-    | grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || true)"
-printf '%s' "$owner_repo" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' \
+owner_repo="$(owner_repo_of "$origin")" \
     || die "could not parse owner/repo from origin '$origin'"
 repo_name="${owner_repo##*/}"
 # App names are unique across ALL of GitHub — suffix a short random tag.
@@ -189,8 +223,14 @@ manifest="$(jq -cn \
     '{name: $name, url: $url, description: $desc,
       hook_attributes: {url: $url, active: false},
       redirect_url: $redirect, public: false,
+      # App = outer bound; the mint narrows every token (actions tokens
+      # default to read, "actions:write" opts in). Requesting write here
+      # makes that opt-in work without a further permission change;
+      # workflows is needed for edits to .github/workflows/*.yml (GitHub
+      # rejects pushes touching workflow files without it).
       default_permissions: {contents: "write", pull_requests: "write",
-                            issues: "write", administration: "write"}}')"
+                            issues: "write", administration: "write",
+                            actions: "write", workflows: "write"}}')"
 printf '%s' "$manifest" | jq -e '.default_permissions.contents == "write"' >/dev/null \
     || die "manifest build failed"
 
@@ -254,7 +294,8 @@ cat >&2 <<EOF
 │
 │ It auto-submits the manifest (name: $app_name,
 │ permissions contents/pull_requests/issues/administration
-│ = write, webhooks off) to GitHub's app-creation form.
+│ /actions/workflows = write, webhooks off) to GitHub's
+│ app-creation form.
 │
 │   1. click "Create GitHub App"
 │   2. click "Install", "Only select repositories",

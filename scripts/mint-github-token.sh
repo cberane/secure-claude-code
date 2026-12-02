@@ -72,15 +72,35 @@ app_jwt() { # app_jwt <key-path> <app-id>
         "$sig"
 }
 
-# permissions map for the mint body: contents,pull_requests,... -> JSON.
-permissions_json() { # permissions_json "contents,pull_requests"
-    local out="{" first=1 p
+# permissions map for the mint body: "name" or "name:read|name:write",... -> JSON.
+# Defaults: every token mints as "write" (the app may hold wider permissions
+# than a token uses — the mint can narrow but never widen); `actions`
+# defaults to READ — viewing runs + logs is what CI-fixing needs. An
+# explicit level overrides the default: "actions:write" opts THIS token
+# into cancelling / re-running / dispatching workflow runs.
+permissions_json() { # permissions_json "contents,pull_requests,actions"
+    local out="{" first=1 p tok want
     for p in ${1//,/ }; do
+        tok="${p%%:*}"
+        if [ "$tok" = "$p" ]; then
+            want="write"; [ "$tok" = "actions" ] && want="read"
+        else
+            want="${p#*:}"
+        fi
         [ "$first" = 1 ] || out="$out,"
         first=0
-        out="$out\"$p\":\"write\""
+        out="$out\"$tok\":\"$want\""
     done
     printf '%s}' "$out"
+}
+
+# Single-line snippet of a (possibly pretty-printed) GitHub API response for
+# error messages: prefer the parsed `.message`, else show the first 200 bytes.
+resp_snippet() {
+    local msg
+    msg="$(printf '%s' "$1" | jq -r '.message // empty' 2>/dev/null || true)"
+    if [ -n "$msg" ]; then printf '%s' "$msg"; return; fi
+    printf '%s' "$1" | head -c 200 | tr '\n' ' '
 }
 
 # Throwaway JWT for a given key — proves openssl can sign with it (key
@@ -113,16 +133,18 @@ mint_once() {
     command -v curl >/dev/null || { fail "curl is required to call the GitHub API"; return 1; }
     command -v jq >/dev/null || { fail "jq is required to read the mint response (scripts/preflight.sh installs it)"; return 1; }
 
-    # "repositories" is MANDATORY here: without it the token covers every
-    # repo the installation can reach (installation-default scope). The API
-    # takes repo NAMES only — the installation already pins the owner — so
-    # "acme/keep" from GITHUB_REPO is sent as "keep".
+    # The API takes repo NAMES only — the installation already pins the
+    # owner — so "acme/keep" or "acme/keep.git" from GITHUB_REPO is sent as
+    # "keep" (a `.git` suffix must not leak into the mint request, or GitHub
+    # refuses with a match failure on the repository list).
     repos_json="["
     local first=2 r
     for r in ${repos//,/ }; do
         [ "$first" = 2 ] || repos_json="$repos_json,"
         first=0
-        repos_json="$repos_json\"${r##*/}\""
+        r="${r##*/}"
+        r="${r%.git}"
+        repos_json="$repos_json\"$r\""
     done
     [ "$first" = 0 ] || { fail "GITHUB_REPO is empty — refusing to mint an unscoped token"; return 1; }
     repos_json="$repos_json]"
@@ -137,11 +159,11 @@ mint_once() {
         "https://api.github.com/app/installations/$inst/access_tokens" \
         -d "$body" -m 30)" || { fail "GitHub API unreachable (curl failed)"; return 1; }
 
-    if printf '%s' "$resp" | grep -q '^{"message":'; then
-        fail "GitHub refused the mint ($(printf '%s' "$resp" | head -1 | cut -c1-200)) — check GITHUB_APP_ID / GITHUB_INSTALLATION_ID / key"; return 1
+    if printf '%s' "$resp" | grep -q '"message"'; then
+        fail "GitHub refused the mint: $(resp_snippet "$resp") — check GITHUB_APP_ID / GITHUB_INSTALLATION_ID / key"; return 1
     fi
-    token="$(printf '%s' "$resp" | jq -er '.token')" \
-        || { fail "unexpected mint response: $(printf '%s' "$resp" | head -1 | cut -c1-200)"; return 1; }
+    token="$(printf '%s' "$resp" | jq -er '.token' 2>/dev/null)" \
+        || { fail "unexpected mint response: $(resp_snippet "$resp")"; return 1; }
     expires_at="$(printf '%s' "$resp" | jq -r '.expires_at')"
 
     umask 077
@@ -196,6 +218,11 @@ cmd="${1:-}"
 case "$cmd" in
     jwt)   shift; cmd_jwt "$@" ;;
     mint)
+        # Pre-mint hygiene (docs/github.md): catch/fix configs that would
+        # break token push (trailing .git in GITHUB_REPO, ssh remotes) and
+        # warn about remotes outside the scope — before the consent box so
+        # it shows the corrected repos.
+        [ -x "$script_dir/scope-hygiene.sh" ] && "$script_dir/scope-hygiene.sh"
         consent
         mkdir -p secrets/github-space
         mint_once || exit 1

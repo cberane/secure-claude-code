@@ -2,7 +2,8 @@
 # doctor.sh — hardening self-test. Covers the 19 acceptance criteria, plus
 # per-toolchain function checks (20-23, 28) for each enabled toolchain, the
 # dev-CA checks (24 container / 25 host, docs/https.md) and the GitHub
-# space checks (29-31 host, 32-34 container, docs/github.md).
+# space checks (29-31, 36-37) and the HOST_PORTS chain (38) on the host /
+# 32-34 in the container, docs/github.md, docs/workspaces.md.
 #
 #   scripts/doctor.sh --host   : run on the HOST (via `make doctor`).
 #                                Runs host-side checks 11, 15 and 25 (plus
@@ -64,6 +65,13 @@ if [ "${1:-}" = "--host" ]; then
     COMPOSE="$ENGINE compose -f docker-compose.yml"
     [ "$ENGINE" = "podman" ] && COMPOSE="$COMPOSE -f compose.podman.yml"
     [ -f docker-compose.override.yml ] && COMPOSE="$COMPOSE -f docker-compose.override.yml"
+    # Generated ingress chain (HOST_PORTS) — bootstrap the stubs for a
+    # fresh clone exactly like the Makefile file rules do.
+    [ -f compose.ingress.yml ] || [ -f docker-compose.override.yml ] \
+        || scripts/workspace.sh port-stub compose.ingress.yml >/dev/null
+    [ -f dind/host-ports.cfg ] || scripts/workspace.sh port-stub dind/host-ports.cfg >/dev/null
+    [ -f ingress/host-ports.cfg ] || scripts/workspace.sh port-stub ingress/host-ports.cfg >/dev/null
+    [ -f compose.ingress.yml ] && COMPOSE="$COMPOSE -f compose.ingress.yml"
     if [ -e .learning-mode ]; then
         export EGRESS_MODE=learning
         COMPOSE="$COMPOSE -f compose.learning.yml"
@@ -85,7 +93,7 @@ if [ "${1:-}" = "--host" ]; then
     $COMPOSE run --rm claude-code doctor
     container_rc=$?
     echo
-    echo "=== Host-side checks (11, 15, 25 — plus 26 with workspaces, 29-31 with GitHub config) ==="
+    echo "=== Host-side checks (11, 15, 25 — plus 26 with workspaces, 29-31 with GitHub config, 36-37 GITHUB_REPO hygiene, 38 HOST_PORTS) ==="
 
     env_get() { # minimal quoted-value reader (same semantics as workspace.sh)
         [ -f "$1" ] || return 0
@@ -246,6 +254,89 @@ if [ "${1:-}" = "--host" ]; then
     fi
     report 31 $ok "GitHub mint key + token file hygiene" \
         "key path: ${kp:-<unset>} — docs/github.md (key stays HOST-side, never committable)"
+
+    # --- 36: writer-side GITHUB_REPO normalization (gh-app-setup --parse) ----
+    # The onboarding parse must emit bare owner/name for every clone-URL form
+    # GitHub hands out (incl. the .git suffix and a trailing slash) and refuse
+    # non-github hosts / ownerless URLs. Regression for the gtd-app report:
+    # init used to write GITHUB_REPO=<owner>/<repo>.git verbatim, which then
+    # blocked `scc ws switch` until `scc token` hygiene repaired it.
+    ok=0
+    positive="https://github.com/org/repo.git git@github.com:org/repo.git ssh://git@github.com/org/repo.git https://user@github.com/org/repo.git https://github.com/org/repo/ org/repo"
+    for u in $positive; do
+        out="$(scripts/gh-app-setup.sh --parse "$u" 2>/dev/null)" || ok=1
+        [ "$out" = "org/repo" ] || ok=1
+    done
+    for u in "https://gitlab.com/org/repo.git" "https://github.com/solo" ""; do
+        scripts/gh-app-setup.sh --parse "$u" >/dev/null 2>&1 && ok=1
+    done
+    report 36 $ok "onboarding parses origin URLs to bare owner/name (.git, trailing slash stripped)" \
+        "scripts/gh-app-setup.sh --parse <url>"
+
+    # --- 37: switch-time .git repair (scripts/workspace.sh dotgit-repair) ---
+    # `scc ws switch` normalizes a leaked .git suffix IN THE SOURCES instead
+    # of dying; this exercises the repair primitive it calls (the hidden
+    # dotgit-repair dispatch) directly on scratch fixtures — a full switch
+    # cannot run without the container machine.
+    tmpd="$WORK_HOST/dotgit"
+    mkdir -p "$tmpd"
+    printf 'EGRESS=allowlist\nGITHUB_REPO=org/repo.git,org/other.git\nPROJECTS_DIR=/tmp/x\n' > "$tmpd/a.env"
+    printf 'GITHUB_REPO=clean/one\nOTHER=1\n' > "$tmpd/b.env"
+    ok=0
+    scripts/workspace.sh dotgit-repair "$tmpd/a.env" >/dev/null 2>&1 || ok=1
+    if [ "$(env_get "$tmpd/a.env" GITHUB_REPO)" != "org/repo,org/other" ] \
+        || [ "$(env_get "$tmpd/a.env" EGRESS)" != "allowlist" ] \
+        || [ "$(env_get "$tmpd/a.env" PROJECTS_DIR)" != "/tmp/x" ]; then
+        ok=1    # value repaired — neighbors untouched
+    fi
+    scripts/workspace.sh dotgit-repair "$tmpd/b.env" >/dev/null 2>&1 && ok=1
+    [ "$(env_get "$tmpd/b.env" GITHUB_REPO)" = "clean/one" ] || ok=1
+    report 37 $ok "ws switch repairs .git-suffixed GITHUB_REPO entries in place (no-op on clean)" \
+        "scripts/workspace.sh dotgit-repair <env-file>"
+
+    # --- 38: HOST_PORTS chain consistency ------------------------------------
+    # The workspace declares host-reachable ports; the generated chain
+    # (compose.ingress.yml + both haproxy fragments) must reproduce exactly
+    # that list, published loopback-only, and never double-bind a pre-wired
+    # port (switch-time validation refuses them; doctor asserts the files).
+    ok=0
+    ws_ports="$(env_get .env HOST_PORTS)"; ws_ports="${ws_ports//,/ }"
+    # sort both sides: the fragments/compose extractors normalize with sort,
+    # so the declared order must not leak a false mismatch here (unquoted
+    # word-split then sort — digits, nothing to glob)
+    # shellcheck disable=SC2086 # the split is the point; values are digits
+    ws_ports="$(printf '%s\n' $ws_ports | sort | xargs)"
+    [ -f compose.ingress.yml ] && [ -f ingress/host-ports.cfg ] && [ -f dind/host-ports.cfg ] || ok=1
+    # Published ports in compose.ingress.yml: fixed set + the declared list.
+    pub_fixed="8080 5173 5432 8025 8443"
+    bind_ingress=""
+    bind_dind=""
+    pub_all=""
+    if [ -f compose.ingress.yml ]; then
+        pub_all="$(sed -n 's/^      - "127\.0\.0\.1:\([0-9]*\):[0-9]*"$/\1/p' compose.ingress.yml | sort -u | tr '\n' ' ')"
+    fi
+    if [ -f ingress/host-ports.cfg ]; then
+        bind_ingress="$(sed -n 's/^    bind :\([0-9]*\)$/\1/p' ingress/host-ports.cfg | sort -u | tr '\n' ' ' | xargs)"
+    fi
+    if [ -f dind/host-ports.cfg ]; then
+        bind_dind="$(sed -n 's/^    bind :\([0-9]*\)$/\1/p' dind/host-ports.cfg | sort -u | tr '\n' ' ' | xargs)"
+    fi
+    if [ -z "$pub_all" ]; then
+        ok=1
+    else
+        # set equality: published == fixed set ∪ declared (both sorted;
+        # unquoted splits on purpose — digit tokens, nothing to glob)
+        # shellcheck disable=SC2086
+        expected="$(printf '%s\n' $pub_fixed $ws_ports | sort -u | xargs)"
+        # shellcheck disable=SC2086
+        pub_all="$(printf '%s\n' $pub_all | sort -u | xargs)"
+        [ "$pub_all" = "$expected" ] || ok=1
+    fi
+    [ "$bind_ingress" = "$(printf '%s' "$ws_ports" | xargs)" ] || ok=1
+    [ "$bind_dind" = "$(printf '%s' "$ws_ports" | xargs)" ] || ok=1
+    grep -q '0\.0\.0\.0' compose.ingress.yml 2>/dev/null && ok=1
+    report 38 $ok "HOST_PORTS chain consistent (.env <-> generated fragments <-> compose publishes, loopback only)" \
+        "declare ports in the workspace and rerun: scc ws switch NAME=<active>"
 
     # Informational, never affects the check results: old images left behind
     # by rebuilds (e.g. after the update-image skill) linger as dangling.
@@ -458,7 +549,7 @@ report 16 $? "31-day-old key: warning shown, commit allowed"
 out="$(KEY_META_PATH="$WORK/fixtures/expired/key.meta" KEY_AGE_MARKER="$WORK/marker17" \
     bash /opt/git-hooks/pre-commit 2>&1)"
 rc=$?
-{ [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'rotate-signing-key'; }
+{ [ $rc -ne 0 ] && printf '%s' "$out" | grep -q 'scc tls rotate-key'; }
 report 17 $? "46-day-old key: pre-commit aborts with rotation instructions"
 
 # --- 18: rotated key — old AND new signatures verify ----------------------
@@ -498,6 +589,14 @@ out="$(blocked-domains 2>&1)"
 { printf '%s' "$out" | grep -q 'example\.com' \
     && printf '%s' "$out" | grep -q 'HOST ACTION REQUIRED'; }
 report 19 $? "blocked-domains lists proxy-denied domains with host instructions"
+
+# --- 35: baked OpenSpec CLI runs (version-pinned at image build) -----------
+# Installed unconditionally in the builder stage next to Claude Code, so no
+# SANDBOX_TOOLCHAINS gating — presence is the bar, as for the other core checks.
+out="$(openspec --version 2>"$WORK/openspec.err")"
+report 35 $? "openspec CLI: runs (version-pinned at image build)" \
+    "$(printf '%s' "${out:-no output}" | head -1) $(head -1 "$WORK/openspec.err" 2>/dev/null)"
+
 
 # --- 20/21: toolchain function tests --------------------------------------
 # Keyed on SANDBOX_TOOLCHAINS (set by compose from TOOLCHAINS) — the same
@@ -615,6 +714,7 @@ else
     detail33="no token mounted — mint on the HOST (scc token / scc renew)"
     if [ -s "$gh_scope" ]; then
         repo="${GITHUB_REPO%%,*}"
+        repo="${repo%.git}"
         full=""
         for _ in 1 2 3; do
             full="$(gh api "repos/$repo" --jq .full_name 2>"$WORK/gh33.err")"

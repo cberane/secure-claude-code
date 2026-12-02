@@ -154,10 +154,20 @@ engine="$(env_get .env ENGINE)"
 engine="${engine:-docker}"
 compose_files=(-f docker-compose.yml)
 [ "$engine" = podman ] && compose_files+=(-f compose.podman.yml)
+[ -f compose.ingress.yml ] && compose_files+=(-f compose.ingress.yml)
 [ -f .learning-mode ] && compose_files+=(-f compose.learning.yml)
+# Compose sources of the generated ingress chain — bootstrap stubs (same
+# as the Makefile file rules) so a fresh clone can compose before a switch.
+[ -f dind/host-ports.cfg ] || scripts/workspace.sh port-stub dind/host-ports.cfg >/dev/null
+[ -f ingress/host-ports.cfg ] || scripts/workspace.sh port-stub ingress/host-ports.cfg >/dev/null
 if command -v "$engine" >/dev/null 2>&1; then
     up=0 down=0 missing=""
-    for svc in egress-proxy dind-daemon dind-guard; do
+    # Core = the always-on proxy + the dind sidecar (docker toolchain and
+    # profile only, mirroring the Makefile COMPOSE_PROFILES gate: without
+    # 'docker', dind is intentionally never started).
+    core=(egress-proxy)
+    case ",$(env_get .env TOOLCHAINS | tr -d ' ')," in *,docker,*) core+=(dind-daemon dind-guard) ;; esac
+    for svc in "${core[@]}"; do
         # runs with cwd = repo root, so compose picks up .env (project name, …)
         if [ -n "$("$engine" compose "${compose_files[@]}" ps -q "$svc" 2>/dev/null | head -1)" ]; then
             up=$(( up + 1 ))
@@ -167,13 +177,13 @@ if command -v "$engine" >/dev/null 2>&1; then
     done
     session="$("$engine" ps -q -f name='^claude-session$$' 2>/dev/null | head -1)"
     if [ "$down" = 0 ]; then
-        detail="running (proxy, dind)"
+        detail="running (proxy${core[1]:+, dind})"
         [ -n "$session" ] && detail="$detail + live session"
         ok sandbox "$detail"
         [ -n "$session" ] && [ "$(env_get .env EGRESS)" != learning ] \
             && pln session "keeps a token fresh beside it with: scc renew"
     else
-        fail sandbox "$up/3 core containers up (down:$missing) — scc up"
+        fail sandbox "$up/${#core[@]} core containers up (down:$missing) — scc up"
     fi
 else
     fail sandbox "engine '$engine' not found"

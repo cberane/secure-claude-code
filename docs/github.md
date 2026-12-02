@@ -34,7 +34,14 @@ per-project GitHub App ── mint ──> 1h installation token ──> secrets
 1. Create a GitHub **App** (user → Settings → Developer settings → GitHub
    Apps → New GitHub App), or reuse a per-project one:
    - Repository permissions: **Contents: R/W, Pull requests: R/W,
-     Issues: R/W, Administration: R/W** (merge needs Administration).
+     Issues: R/W, Administration: R/W, Actions: R/W, Workflows: R/W**
+     (merge needs Administration). The app is the *outer* bound: it may
+     hold more than any token uses, but a token only carries what its
+     `GITHUB_PERMISSIONS` names — `actions` (read: list runs, download
+     logs to fix CI), `actions:write` (opts into run
+     cancel/re-run/dispatch), `workflows` (commit changes to
+     `.github/workflows/*.yml`; GitHub rejects such pushes from a token
+     without it, `contents` write alone is not enough).
    - Webhook: deactivate. Anywhere settings fine.
 2. Install it **on the project's repositories only**; note the
    installation ID (from the install URL or `GET /user/installations`).
@@ -62,6 +69,12 @@ per-project GitHub App ── mint ──> 1h installation token ──> secrets
    GITHUB_INSTALLATION_ID=<numeric installation id>
    GITHUB_REPO=org/name            # comma list for more repos
    GITHUB_PERMISSIONS=contents,pull_requests,issues,administration
+   # …,actions           → CI run/log access (list runs, download logs)
+   # …,actions:write     → additionally cancel / re-run / dispatch runs;
+   #                       a token:level suffix always wins over the
+   #                       token's default level (all others: write)
+   # …,workflows         → commit changes to .github/workflows/*.yml
+   #                       (minted as write; requires the App permission)
    ```
 
 5. Activate and mint:
@@ -71,6 +84,39 @@ per-project GitHub App ── mint ──> 1h installation token ──> secrets
    scc token            # one-shot; pipes into the local `gh` when installed
    scc yolo             # or scc claude / scc shell
    ```
+
+### Extending an existing app's permissions
+
+Permission changes are **web-UI only** — GitHub has no REST endpoint for
+them (the manifest flow is creation-time, its code is one-time). Since the
+app owner and the installation owner are the same person here, it is two
+clicks:
+
+1. Open `https://github.com/settings/apps/<app-slug>` → **Permissions ->
+   Repository permissions** → set **Actions: Write** (write covers the
+   read endpoints too; a later read-only opt-in needs no browser pass)
+   → save. GitHub marks the change **pending** and puts a review request
+   on every installation.
+2. `https://github.com/settings/installations` → **Configure** on the app
+   → accept the review request. Done — the app now *can* grant Actions.
+3. Opt in per workspace: in the project's
+   `.secure-container/workspace.env`, uncomment `GITHUB_PERMISSIONS` and
+   extend it — `,actions` (run/log access), `,actions:write` (also
+   cancel / re-run / dispatch), `,workflows` (commit
+   `.github/workflows/*.yml` edits) — commit it there, as with the rest
+   of the profile, then on the host:
+
+   ```sh
+   scc ws switch NAME=<name>
+   scc token            # re-mints with the permission included
+   ```
+
+The mint always sends the full permission list (`scc token` prints what
+was granted), so an unextended app fails minting with GitHub's own error
+message — extend the app first, then add `actions` to the workspace's
+`GITHUB_PERMISSIONS`. An app may also hold a permission no workspace uses;
+a token only ever carries what its `GITHUB_PERMISSIONS` names.
+
 
 ## Daily flow
 
@@ -92,6 +138,32 @@ every mode.
 
 Token expired and no refresher? Pushes fail with the helper's hint — run
 `scc renew` / `scc token` on the host.
+
+### What `scc token` repairs
+
+Minting runs `scripts/scope-hygiene.sh` first (interactive: Y/N per item;
+non-interactive: findings only, nothing modified):
+
+- **`GITHUB_REPO` entries ending in `.git`** are stripped from the
+  merge-chain sources (repo-anchored `workspace.env`,
+  `workspaces/<name>.env`) and `.env` is regenerated — legacy
+  hand-managed setups are fixed directly. The mint API call is immune
+  (it normalizes the suffix), but the git wrapper in older sandbox
+  images compares the raw entry and blocks pushes anyway.
+
+  The same suffix is now handled before hygiene ever gets to it: onboarding
+  parses the `origin` remote to a bare `owner/name` when it writes
+  `GITHUB_REPO` (the `.git` suffix and a trailing slash are gone by
+  construction), and `scc ws switch` auto-repairs a leaked suffix in the
+  sources (unasked — it is deterministic) and continues, instead of
+  failing with "drop the .git suffix". Doctor checks 36/37 assert both.
+- **github.com remotes using ssh** (scp-style or `ssh://`, optional
+  port) are offered a rewrite to https: the installation token rides
+  ONLY on HTTPS, so an ssh remote looks configured but can never push.
+- **Remotes pointing outside the GITHUB scope** are only noted — a push
+  there is blocked by design; widening the scope is a mint-step /
+  GitHub-side decision, never a local rewrite.
+
 
 ### origin/HEAD bookkeeping
 

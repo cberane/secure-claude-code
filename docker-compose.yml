@@ -161,6 +161,10 @@ services:
   # (API) and dind:<port> (apps).
   dind-guard:
     image: haproxy:3.2-alpine@sha256:79799e8b2977e60802774fa53d29e6b54e045402cdd8a8b9fe43923e7095a047
+    # Second config carries the generated HOST_PORTS pass-throughs
+    # (scripts/workspace.sh port-stub bootstrap; a switch regenerates it).
+    # Comment-only fragment when HOST_PORTS is empty.
+    command: ["haproxy", "-f", "/usr/local/etc/haproxy/haproxy.cfg", "-f", "/etc/haproxy/host-ports.cfg"]
     profiles: ["docker"]
     networks:
       sandbox:
@@ -179,6 +183,7 @@ services:
     volumes:
       - ./dind/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
       - ./dind/images-allowlist.txt:/etc/haproxy/images-allowlist.txt:ro
+      - ./dind/host-ports.cfg:/etc/haproxy/host-ports.cfg:ro
 
 networks:
   # internal: true — no gateway to the outside world or the host LAN.

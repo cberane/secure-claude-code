@@ -81,6 +81,7 @@ scc doctor
 runs the hardening checks (non-root, empty capability set, read-only
 rootfs, no docker socket, egress deny/allow, git blocking, commit-signing
 lifecycle, mount surface, ...) plus one function check per enabled
-toolchain (20–23, 28), the dev-CA checks (24/25) and the GitHub space
-checks (29–34, docs/github.md). Every property this page claims is asserted by
+toolchain (20–23, 28), the dev-CA checks (24/25), the GitHub space
+checks (29–34, docs/github.md) and a check for the baked-in OpenSpec CLI
+(35). Every property this page claims is asserted by
 one of them.
