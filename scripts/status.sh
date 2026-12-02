@@ -154,7 +154,12 @@ engine="$(env_get .env ENGINE)"
 engine="${engine:-docker}"
 compose_files=(-f docker-compose.yml)
 [ "$engine" = podman ] && compose_files+=(-f compose.podman.yml)
+[ -f compose.ingress.yml ] && compose_files+=(-f compose.ingress.yml)
 [ -f .learning-mode ] && compose_files+=(-f compose.learning.yml)
+# Compose sources of the generated ingress chain — bootstrap stubs (same
+# as the Makefile file rules) so a fresh clone can compose before a switch.
+[ -f dind/host-ports.cfg ] || scripts/workspace.sh port-stub dind/host-ports.cfg >/dev/null
+[ -f ingress/host-ports.cfg ] || scripts/workspace.sh port-stub ingress/host-ports.cfg >/dev/null
 if command -v "$engine" >/dev/null 2>&1; then
     up=0 down=0 missing=""
     # Core = the always-on proxy + the dind sidecar (docker toolchain and

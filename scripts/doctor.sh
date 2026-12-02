@@ -2,7 +2,8 @@
 # doctor.sh — hardening self-test. Covers the 19 acceptance criteria, plus
 # per-toolchain function checks (20-23, 28) for each enabled toolchain, the
 # dev-CA checks (24 container / 25 host, docs/https.md) and the GitHub
-# space checks (29-31, 36-37 host / 32-34 container, docs/github.md).
+# space checks (29-31, 36-37) and the HOST_PORTS chain (38) on the host /
+# 32-34 in the container, docs/github.md, docs/workspaces.md.
 #
 #   scripts/doctor.sh --host   : run on the HOST (via `make doctor`).
 #                                Runs host-side checks 11, 15 and 25 (plus
@@ -64,6 +65,13 @@ if [ "${1:-}" = "--host" ]; then
     COMPOSE="$ENGINE compose -f docker-compose.yml"
     [ "$ENGINE" = "podman" ] && COMPOSE="$COMPOSE -f compose.podman.yml"
     [ -f docker-compose.override.yml ] && COMPOSE="$COMPOSE -f docker-compose.override.yml"
+    # Generated ingress chain (HOST_PORTS) — bootstrap the stubs for a
+    # fresh clone exactly like the Makefile file rules do.
+    [ -f compose.ingress.yml ] || [ -f docker-compose.override.yml ] \
+        || scripts/workspace.sh port-stub compose.ingress.yml >/dev/null
+    [ -f dind/host-ports.cfg ] || scripts/workspace.sh port-stub dind/host-ports.cfg >/dev/null
+    [ -f ingress/host-ports.cfg ] || scripts/workspace.sh port-stub ingress/host-ports.cfg >/dev/null
+    [ -f compose.ingress.yml ] && COMPOSE="$COMPOSE -f compose.ingress.yml"
     if [ -e .learning-mode ]; then
         export EGRESS_MODE=learning
         COMPOSE="$COMPOSE -f compose.learning.yml"
@@ -85,7 +93,7 @@ if [ "${1:-}" = "--host" ]; then
     $COMPOSE run --rm claude-code doctor
     container_rc=$?
     echo
-    echo "=== Host-side checks (11, 15, 25 — plus 26 with workspaces, 29-31 with GitHub config, 36-37 GITHUB_REPO hygiene) ==="
+    echo "=== Host-side checks (11, 15, 25 — plus 26 with workspaces, 29-31 with GitHub config, 36-37 GITHUB_REPO hygiene, 38 HOST_PORTS) ==="
 
     env_get() { # minimal quoted-value reader (same semantics as workspace.sh)
         [ -f "$1" ] || return 0
@@ -285,6 +293,50 @@ if [ "${1:-}" = "--host" ]; then
     [ "$(env_get "$tmpd/b.env" GITHUB_REPO)" = "clean/one" ] || ok=1
     report 37 $ok "ws switch repairs .git-suffixed GITHUB_REPO entries in place (no-op on clean)" \
         "scripts/workspace.sh dotgit-repair <env-file>"
+
+    # --- 38: HOST_PORTS chain consistency ------------------------------------
+    # The workspace declares host-reachable ports; the generated chain
+    # (compose.ingress.yml + both haproxy fragments) must reproduce exactly
+    # that list, published loopback-only, and never double-bind a pre-wired
+    # port (switch-time validation refuses them; doctor asserts the files).
+    ok=0
+    ws_ports="$(env_get .env HOST_PORTS)"; ws_ports="${ws_ports//,/ }"
+    # sort both sides: the fragments/compose extractors normalize with sort,
+    # so the declared order must not leak a false mismatch here (unquoted
+    # word-split then sort — digits, nothing to glob)
+    # shellcheck disable=SC2086 # the split is the point; values are digits
+    ws_ports="$(printf '%s\n' $ws_ports | sort | xargs)"
+    [ -f compose.ingress.yml ] && [ -f ingress/host-ports.cfg ] && [ -f dind/host-ports.cfg ] || ok=1
+    # Published ports in compose.ingress.yml: fixed set + the declared list.
+    pub_fixed="8080 5173 5432 8025 8443"
+    bind_ingress=""
+    bind_dind=""
+    pub_all=""
+    if [ -f compose.ingress.yml ]; then
+        pub_all="$(sed -n 's/^      - "127\.0\.0\.1:\([0-9]*\):[0-9]*"$/\1/p' compose.ingress.yml | sort -u | tr '\n' ' ')"
+    fi
+    if [ -f ingress/host-ports.cfg ]; then
+        bind_ingress="$(sed -n 's/^    bind :\([0-9]*\)$/\1/p' ingress/host-ports.cfg | sort -u | tr '\n' ' ' | xargs)"
+    fi
+    if [ -f dind/host-ports.cfg ]; then
+        bind_dind="$(sed -n 's/^    bind :\([0-9]*\)$/\1/p' dind/host-ports.cfg | sort -u | tr '\n' ' ' | xargs)"
+    fi
+    if [ -z "$pub_all" ]; then
+        ok=1
+    else
+        # set equality: published == fixed set ∪ declared (both sorted;
+        # unquoted splits on purpose — digit tokens, nothing to glob)
+        # shellcheck disable=SC2086
+        expected="$(printf '%s\n' $pub_fixed $ws_ports | sort -u | xargs)"
+        # shellcheck disable=SC2086
+        pub_all="$(printf '%s\n' $pub_all | sort -u | xargs)"
+        [ "$pub_all" = "$expected" ] || ok=1
+    fi
+    [ "$bind_ingress" = "$(printf '%s' "$ws_ports" | xargs)" ] || ok=1
+    [ "$bind_dind" = "$(printf '%s' "$ws_ports" | xargs)" ] || ok=1
+    grep -q '0\.0\.0\.0' compose.ingress.yml 2>/dev/null && ok=1
+    report 38 $ok "HOST_PORTS chain consistent (.env <-> generated fragments <-> compose publishes, loopback only)" \
+        "declare ports in the workspace and rerun: scc ws switch NAME=<active>"
 
     # Informational, never affects the check results: old images left behind
     # by rebuilds (e.g. after the update-image skill) linger as dangling.
